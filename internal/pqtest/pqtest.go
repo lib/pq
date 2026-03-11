@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -134,8 +135,8 @@ func DB(t testing.TB, conninfo ...string) (*sql.DB, error) {
 	t.Cleanup(func() {
 		mu.Lock()
 		defer mu.Unlock()
-		for i := len(cleanups[db]) - 1; i >= 0; i-- {
-			cleanups[db][i]()
+		for _, v := range slices.Backward(cleanups[db]) {
+			v()
 		}
 		delete(cleanups, db)
 		db.Close()
