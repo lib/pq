@@ -913,7 +913,7 @@ func TestParseComplete(t *testing.T) {
 				t.Fatal(err)
 			}
 			if haveRows != tt.wantRows {
-				t.Fatalf("\nhave: %q\nwant: %q", haveRows, tt.wantRows)
+				t.Fatalf("\nhave: %d\nwant: %d", haveRows, tt.wantRows)
 			}
 		})
 	}

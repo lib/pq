@@ -4,8 +4,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"log"
+	"net/mail"
 	"os"
 	"time"
 
@@ -360,4 +362,82 @@ func ExampleAs() {
 	if err != nil {
 		log.Fatalf("unknown error: %s", err)
 	}
+}
+
+func ExampleArrayOf_string() {
+	db, err := sql.Open("postgres", "")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+
+	_, err = db.Exec(`create temp table users (emails text[])`)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	_, err = db.Exec("insert into users values ($1)", pq.ArrayOf[string]{"one@example.com", "two@example.com"})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	var arr pq.ArrayOf[string]
+	row := db.QueryRow("select emails from users")
+	if err := row.Scan(&arr); err != nil {
+		log.Fatal(err)
+	}
+	if row.Err() != nil {
+		log.Fatal(row.Err())
+	}
+	fmt.Printf("%#v\n", arr)
+
+	// Output:
+	// pq.ArrayOf[string]{"one@example.com", "two@example.com"}
+}
+
+type mailAddress mail.Address
+
+func (m mailAddress) Value() (driver.Value, error) {
+	return fmt.Sprintf(`%s <%s>`, m.Name, m.Address), nil
+}
+
+func (m *mailAddress) Scan(src any) error {
+	a, err := mail.ParseAddress(string(src.([]byte)))
+	m.Name, m.Address = a.Name, a.Address
+	return err
+}
+
+func ExampleArrayOf_struct() {
+	db, err := sql.Open("postgres", "")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+
+	_, err = db.Exec(`create temp table users (emails text[])`)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	_, err = db.Exec("insert into users values ($1)", pq.ArrayOf[mailAddress]{
+		mailAddress{Name: "Example One", Address: "one@example.com"},
+		// The \" here is for mail.ParseAddress(), not the Array scanning.
+		mailAddress{Name: `"\"The\" Example"`, Address: "two@example.com"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	var arr pq.ArrayOf[mailAddress]
+	row := db.QueryRow("select emails from users")
+	if err := row.Scan(&arr); err != nil {
+		log.Fatal(err)
+	}
+	if row.Err() != nil {
+		log.Fatal(row.Err())
+	}
+	fmt.Printf("%#v\n", arr)
+
+	// Output:
+	// pq.ArrayOf[github.com/lib/pq_test.mailAddress]{pq_test.mailAddress{Name:"Example One", Address:"one@example.com"}, pq_test.mailAddress{Name:"\"The\" Example", Address:"two@example.com"}}
 }

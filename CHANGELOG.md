@@ -9,6 +9,9 @@ unreleased
 
 ### Features
 
+- Implement generic `ArrayOf()`, and deprecate all the other Array types and
+  functions ([#1314]).
+
 - Implement `require_auth` connection parameter ([#1310]).
 
 - Implement setting minimum and maximum SCRAM iteration count with
@@ -37,6 +40,7 @@ unreleased
 
 [#1291]: https://github.com/lib/pq/pull/1291
 [#1310]: https://github.com/lib/pq/pull/1310
+[#1314]: https://github.com/lib/pq/pull/1314
 [#1317]: https://github.com/lib/pq/pull/1317
 [#1326]: https://github.com/lib/pq/pull/1326
 [#1327]: https://github.com/lib/pq/pull/1327
