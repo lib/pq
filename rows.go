@@ -112,8 +112,7 @@ func (rs *rows) Next(dest []driver.Value) (resErr error) {
 		case proto.DataRow:
 			n := rs.rb.int16()
 			if resErr != nil {
-				rs.cn.err.set(driver.ErrBadConn)
-				return fmt.Errorf("pq: unexpected DataRow after error %s", resErr)
+				return rs.cn.err.badConn("pq: unexpected DataRow after error %s", resErr)
 			}
 			if n < len(dest) {
 				dest = dest[:n]
