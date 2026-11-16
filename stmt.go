@@ -44,8 +44,7 @@ func (st *stmt) Close() error {
 		return st.cn.handleError(err)
 	}
 	if t != proto.CloseComplete {
-		st.cn.err.set(driver.ErrBadConn)
-		return fmt.Errorf("pq: unexpected close response: %q", t)
+		return st.cn.err.badConn("pq: unexpected close response: %q", t)
 	}
 	st.closed = true
 
@@ -54,8 +53,7 @@ func (st *stmt) Close() error {
 		return st.cn.handleError(err)
 	}
 	if t != proto.ReadyForQuery {
-		st.cn.err.set(driver.ErrBadConn)
-		return fmt.Errorf("pq: expected ready for query, but got: %q", t)
+		return st.cn.err.badConn("pq: expected ready for query, but got: %q", t)
 	}
 	st.cn.processReadyForQuery(r)
 
