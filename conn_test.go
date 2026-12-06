@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -1440,6 +1441,43 @@ func TestContextCancelBegin(t *testing.T) {
 		if err := tx.Rollback(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// https://github.com/lib/pq/issues/1137
+//
+// Reaching this through the real BeginTx/cancel/ExecContext/Rollback
+// sequence described in the issue depends on a goroutine race (whether
+// watchCancel's background goroutine sets cn.err before Rollback checks it),
+// so it isn't reliably reproducible as a black-box test. Set cn.err directly
+// instead, which exercises exactly the code path #1137 is about without
+// depending on that race winning.
+func TestRollbackAfterContextCancel(t *testing.T) {
+	t.Parallel()
+	pqtest.SkipPgpool(t) // TODO: flaky in CI
+	db := pqtest.MustDB(t)
+
+	sqlConn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlConn.Close()
+
+	err = sqlConn.Raw(func(driverConn any) error {
+		cn := driverConn.(*conn)
+		cn.err.set(context.Canceled)
+
+		rbErr := cn.Rollback()
+		if rbErr == driver.ErrBadConn {
+			t.Error("Rollback() masked a context cancellation as driver.ErrBadConn")
+		}
+		if !errors.Is(rbErr, context.Canceled) {
+			t.Errorf("Rollback() = %v, want context.Canceled", rbErr)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

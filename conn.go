@@ -577,8 +577,16 @@ func (cn *conn) Rollback() error {
 			cn.txnFinish()
 		}
 	}()
-	if err := cn.err.get(); err != nil {
-		return err
+	if err := cn.err.getForNext(); err != nil {
+		// get() would map this to driver.ErrBadConn unconditionally, which
+		// database/sql reads as "retry this on a new connection" - the
+		// wrong signal when the caller cancelled their own context, as
+		// opposed to the connection actually breaking. Surface the real
+		// reason instead; anything else still maps to ErrBadConn as before.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return driver.ErrBadConn
 	}
 
 	err := cn.rollback()
