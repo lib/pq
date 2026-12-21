@@ -404,8 +404,39 @@ type Config struct {
 	KrbSpn string `postgres:"krbspn" env:"-"`
 
 	// Maximum time to wait while connecting, in seconds. Zero, negative, or not
-	// specified means wait indefinitely
+	// specified waits indefinitely
 	ConnectTimeout time.Duration `postgres:"connect_timeout" env:"PGCONNECT_TIMEOUT"`
+
+	// Use TCP keepalives; enabled by default.
+	Keepalives bool `postgres:"keepalives" env:"-"`
+
+	// Time of inactivity after which a TCP keepalive should be sent to the
+	// server, as seconds. The default is 15 seconds.
+	//
+	// This parameter only works for systems that support it, and is ignored
+	// everywhere else. See [net.KeepAliveConfig].
+	KeepalivesIdle time.Duration `postgres:"keepalives_idle" env:"-"`
+
+	// Time after which a TCP keepalive message that is not acknowledged by the
+	// server should be retransmitted, as seconds. The default is 15 seconds.
+	//
+	// This parameter only works for systems that support it, and is ignored
+	// everywhere else. See [net.KeepAliveConfig].
+	KeepalivesInterval time.Duration `postgres:"keepalives_interval" env:"-"`
+
+	// Number of TCP keepalives that can be lost before the connection is
+	// considered dead and will be forcibly closed. The default is 9.
+	//
+	// This parameter only works for systems that support it, and is ignored
+	// everywhere else. See [net.KeepAliveConfig].
+	KeepalivesCount int `postgres:"keepalives_count" env:"-"`
+
+	// Maximum time that transmitted data may remain unacknowledged before a
+	// connection is forcibly closed, in milliseconds.
+	//
+	// This parameter only works for systems that support TCP_USER_TIMEOUT, and
+	// is ignored everywhere else.
+	TCPUserTimeout time.Duration `postgres:"tcp_user_timeout" env:"-"`
 
 	// Whether to always send []byte parameters over as binary. Enables single
 	// round-trip mode for non-prepared Query calls. This is a pq extension, not
@@ -616,6 +647,10 @@ func newConfig(dsn string, env []string) (Config, error) {
 		SSLMode:            SSLModePrefer,
 		MinProtocolVersion: "3.0",
 		MaxProtocolVersion: "3.0",
+		Keepalives:         true,
+		KeepalivesIdle:     15 * time.Second,
+		KeepalivesInterval: 15 * time.Second,
+		KeepalivesCount:    9,
 	}
 	if err := cfg.fromEnv(env); err != nil {
 		return Config{}, err
@@ -885,15 +920,16 @@ func (cfg *Config) setFromTag(o map[string]string, tag string, service bool) err
 		f = "pq: wrong value for $%s: "
 	}
 	var (
-		types  = reflect.TypeFor[Config]()
-		values = reflect.ValueOf(cfg).Elem()
+		typeDuration = reflect.TypeFor[time.Duration]()
+		types        = reflect.TypeFor[Config]()
+		values       = reflect.ValueOf(cfg).Elem()
 	)
 	for i := 0; i < types.NumField(); i++ {
 		var (
 			rt                    = types.Field(i)
 			rv                    = values.Field(i)
 			k                     = rt.Tag.Get(tag)
-			connectTimeout        = (tag == "postgres" && k == "connect_timeout") || (tag == "env" && k == "PGCONNECT_TIMEOUT")
+			tcpusertimeout        = (tag == "postgres" && k == "tcp_user_timeout")
 			host                  = (tag == "postgres" && k == "host") || (tag == "env" && k == "PGHOST")
 			hostaddr              = (tag == "postgres" && k == "hostaddr") || (tag == "env" && k == "PGHOSTADDR")
 			port                  = (tag == "postgres" && k == "port") || (tag == "env" && k == "PGPORT")
@@ -1021,13 +1057,17 @@ func (cfg *Config) setFromTag(o map[string]string, tag string, service bool) err
 					}
 					rv.Set(reflect.ValueOf(s))
 				}
-			case reflect.Int64:
+			case reflect.Int, reflect.Int64:
 				n, err := strconv.ParseInt(v, 10, 64)
 				if err != nil {
 					return fmt.Errorf(f+"%w", k, err)
 				}
-				if connectTimeout {
-					n = int64(time.Duration(n) * time.Second)
+				if rt.Type == typeDuration {
+					if tcpusertimeout {
+						n = int64(time.Duration(n) * time.Millisecond)
+					} else {
+						n = int64(time.Duration(n) * time.Second)
+					}
 				}
 				rv.SetInt(n)
 			case reflect.Uint16:
@@ -1089,9 +1129,10 @@ func (cfg Config) isset(name string) bool {
 // Convert to a map; used only in tests.
 func (cfg Config) tomap() map[string]string {
 	var (
-		o      = make(map[string]string)
-		values = reflect.ValueOf(cfg)
-		types  = reflect.TypeFor[Config]()
+		o            = make(map[string]string)
+		typeDuration = reflect.TypeFor[time.Duration]()
+		values       = reflect.ValueOf(cfg)
+		types        = reflect.TypeFor[Config]()
 	)
 	for i := 0; i < types.NumField(); i++ {
 		var (
@@ -1119,10 +1160,14 @@ func (cfg Config) tomap() map[string]string {
 			case reflect.Uint16:
 				n := rv.Uint()
 				o[k] = strconv.FormatUint(n, 10)
-			case reflect.Int64:
+			case reflect.Int, reflect.Int64:
 				n := rv.Int()
-				if k == "connect_timeout" {
-					n = int64(time.Duration(n) / time.Second)
+				if rt.Type == typeDuration {
+					if k == "tcp_user_timeout" {
+						n = int64(time.Duration(n) / time.Millisecond)
+					} else {
+						n = int64(time.Duration(n) / time.Second)
+					}
 				}
 				o[k] = strconv.FormatInt(n, 10)
 			case reflect.Bool:
@@ -1148,7 +1193,8 @@ func (cfg Config) string() string {
 		switch k {
 		case "datestyle", "client_encoding":
 			continue
-		case "host", "port", "user", "sslsni", "sslmode", "min_protocol_version", "max_protocol_version":
+		case "host", "port", "user", "sslsni", "sslmode", "min_protocol_version", "max_protocol_version",
+			"keepalives", "keepalives_idle", "keepalives_interval", "keepalives_count":
 			if !cfg.isset(k) {
 				continue
 			}
