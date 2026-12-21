@@ -32,6 +32,9 @@ unreleased
 - Use correct environment variable name for `PGSSLMINPROTOCOLVERSION` and
   `PGSSLMAXPROTOCOLVERSION` ([#1310]).
 
+- Make sure Rollback() returns a context.Canceled error on context cancellation,
+  instead of driver.ErrBadConn. ([#1458]).
+
 [#1291]: https://github.com/lib/pq/pull/1291
 [#1310]: https://github.com/lib/pq/pull/1310
 [#1317]: https://github.com/lib/pq/pull/1317
@@ -39,6 +42,7 @@ unreleased
 [#1327]: https://github.com/lib/pq/pull/1327
 [#1332]: https://github.com/lib/pq/pull/1327
 [#1444]: https://github.com/lib/pq/pull/1444
+[#1448]: https://github.com/lib/pq/pull/1448
 
 
 v1.12.3 (2026-04-03)

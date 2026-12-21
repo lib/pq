@@ -1444,18 +1444,14 @@ func TestContextCancelBegin(t *testing.T) {
 	}
 }
 
-// https://github.com/lib/pq/issues/1137
-//
-// Reaching this through the real BeginTx/cancel/ExecContext/Rollback
-// sequence described in the issue depends on a goroutine race (whether
-// watchCancel's background goroutine sets cn.err before Rollback checks it),
-// so it isn't reliably reproducible as a black-box test. Set cn.err directly
-// instead, which exercises exactly the code path #1137 is about without
-// depending on that race winning.
 func TestRollbackAfterContextCancel(t *testing.T) {
 	t.Parallel()
-	pqtest.SkipPgpool(t) // TODO: flaky in CI
 	db := pqtest.MustDB(t)
+
+	// Run via *sql.Conn.Raw because running the test trough database/sql is too
+	// slow and unreliable. The Rollback() error is usually nil, but was
+	// sometimes (incorrectly) set driver.ErrBadConn if watchCancel's background
+	// goroutine sets cn.err before Rollback checks it.
 
 	sqlConn, err := db.Conn(context.Background())
 	if err != nil {
@@ -1467,18 +1463,35 @@ func TestRollbackAfterContextCancel(t *testing.T) {
 		cn := driverConn.(*conn)
 		cn.err.set(context.Canceled)
 
-		rbErr := cn.Rollback()
-		if rbErr == driver.ErrBadConn {
-			t.Error("Rollback() masked a context cancellation as driver.ErrBadConn")
-		}
-		if !errors.Is(rbErr, context.Canceled) {
-			t.Errorf("Rollback() = %v, want context.Canceled", rbErr)
+		err := cn.Rollback()
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("wrong error: %v", err)
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Unreliable slow test which reproduced the issue.
+	// for range 1000 {
+	// 	ctx, cancel := context.WithCancel(context.Background())
+	// 	tx, err := db.BeginTx(ctx, nil)
+	// 	if err != nil {
+	// 		t.Fatal(err)
+	// 	}
+
+	// 	cancel()
+
+	// 	_, err = tx.QueryContext(ctx, ";")
+	// 	if !errors.Is(err, context.Canceled) {
+	// 		t.Fatalf("wrong error: %v", err)
+	// 	}
+	// 	err = tx.Rollback()
+	// 	if err != nil && !errors.Is(err, context.Canceled) {
+	// 		t.Fatalf("wrong error: %v", err)
+	// 	}
+	// }
 }
 
 func TestTxOptions(t *testing.T) {
