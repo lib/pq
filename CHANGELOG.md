@@ -12,6 +12,9 @@ unreleased
 - Implement generic `ArrayOf()`, and deprecate all the other Array types and
   functions ([#1314]).
 
+- Implement `tcp_user_timeout`, `keepalives`, `keepalives_idle`,
+  `keepalives_interval`, and `keepalives_count` settings. ([#1460]).
+
 - Implement `require_auth` connection parameter ([#1310]).
 
 - Implement setting minimum and maximum SCRAM iteration count with
@@ -47,6 +50,7 @@ unreleased
 [#1332]: https://github.com/lib/pq/pull/1327
 [#1444]: https://github.com/lib/pq/pull/1444
 [#1448]: https://github.com/lib/pq/pull/1448
+[#1460]: https://github.com/lib/pq/pull/1460
 
 
 v1.12.3 (2026-04-03)

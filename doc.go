@@ -31,6 +31,29 @@ You can also connect with an URL:
 
 See [NewConfig].
 
+# Timeouts
+
+There are various options to control timeouts, each do something different:
+
+  - "connect_timeout" in DSN applies only to the connection phase only.
+
+    database/sql may open new connections asynchronously so it doesn't use the
+    context. The default is to wait indefinitely.
+
+  - On context cancellation the query will be aborted on the server via a cancel
+    request. This is generally the recommended way to limit the duration of
+    queries.
+
+  - keepalives and tcp_user_timeout control TCP protocol timeouts, to kill hung
+    connections. keepalives are enabled by default.
+
+    These just kill the TCP connection, and the query will not be aborted and
+    may remain running on the server.
+
+  - [statement_timeout] and various other *_timeout settings are PostgreSQL server
+    settings to limit the duration of queries. The query will be aborted by
+    PostgreSQL.
+
 # Queries
 
 database/sql does not dictate any specific format for parameter placeholders,
@@ -131,6 +154,7 @@ package:
 This package is in a separate module so that users who don't need Kerberos don't
 have to add unnecessary dependencies.
 
+[statement_timeout]: https://www.postgresql.org/docs/current/runtime-config-client.html#GUC-STATEMENT-TIMEOUT
 [identifier]: http://www.postgresql.org/docs/current/static/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS
 [NOTIFY]: http://www.postgresql.org/docs/current/static/sql-notify.html
 */

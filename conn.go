@@ -322,7 +322,7 @@ restartAll:
 			continue
 		}
 
-		// Reset the deadline, in case one was set (see dial)
+		// Reset the deadline, in case one was set (see dial).
 		if cn.cfg.ConnectTimeout > 0 {
 			err := cn.c.SetDeadline(time.Time{})
 			if app(err, cfg) {
@@ -454,34 +454,57 @@ func (cn *conn) checkTSA(tsa TargetSessionAttrs) error {
 func dial(ctx context.Context, d Dialer, cfg Config) (net.Conn, error) {
 	network, address := cfg.network()
 
-	// Zero or not specified means wait indefinitely.
-	if cfg.ConnectTimeout > 0 {
-		// connect_timeout should apply to the entire connection establishment
-		// procedure, so we both use a timeout for the TCP connection
-		// establishment and set a deadline for doing the initial handshake. The
-		// deadline is then reset after startup() is done.
-		var (
-			deadline = time.Now().Add(cfg.ConnectTimeout)
-			conn     net.Conn
-			err      error
-		)
-		if dctx, ok := d.(DialerContext); ok {
-			ctx, cancel := context.WithTimeout(ctx, cfg.ConnectTimeout)
+	// connect_timeout should apply to the entire connection establishment
+	// procedure, so we both use a timeout for the TCP connection
+	// establishment and set a deadline for doing the initial handshake. The
+	// deadline is then reset after startup() is done.
+	var (
+		cn       net.Conn
+		err      error
+		deadline = time.Now().Add(cfg.ConnectTimeout)
+	)
+	if dctx, ok := d.(DialerContext); ok {
+		if cfg.ConnectTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, cfg.ConnectTimeout)
 			defer cancel()
-			conn, err = dctx.DialContext(ctx, network, address)
-		} else {
-			conn, err = d.DialTimeout(network, address, cfg.ConnectTimeout)
 		}
+		cn, err = dctx.DialContext(ctx, network, address)
+	} else if cfg.ConnectTimeout > 0 {
+		cn, err = d.DialTimeout(network, address, cfg.ConnectTimeout)
+	} else {
+		cn, err = d.Dial(network, address)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if cfg.ConnectTimeout > 0 {
+		err = cn.SetDeadline(deadline)
 		if err != nil {
+			cn.Close()
 			return nil, err
 		}
-		err = conn.SetDeadline(deadline)
-		return conn, err
 	}
-	if dctx, ok := d.(DialerContext); ok {
-		return dctx.DialContext(ctx, network, address)
+	if tcn, ok := cn.(*net.TCPConn); ok {
+		err := tcn.SetKeepAliveConfig(net.KeepAliveConfig{
+			Enable:   cfg.Keepalives,
+			Idle:     cfg.KeepalivesIdle,
+			Interval: cfg.KeepalivesInterval,
+			Count:    cfg.KeepalivesCount,
+		})
+		if err != nil {
+			cn.Close()
+			return nil, err
+		}
+		if cfg.TCPUserTimeout > 0 {
+			err := pqutil.SetTCPUserTimeout(tcn, cfg.TCPUserTimeout)
+			if err != nil {
+				cn.Close()
+				return nil, err
+			}
+		}
 	}
-	return d.Dial(network, address)
+	return cn, nil
 }
 
 func (cn *conn) isInTransaction() bool {
