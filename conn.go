@@ -1121,7 +1121,7 @@ func (cn *conn) recvMessage(r *readBuf) (proto.ResponseCode, error) {
 	//
 	// Use txnStatus to check if we're in the startup phase.
 	if cn.txnStatus == 0 && t == proto.ErrorResponse && (n < 4 || n > proto.MaxMsgLen) {
-		msg, _ := cn.buf.ReadString('\x00')
+		msg, _ := bufio.NewReader(io.LimitReader(cn.buf, 30_000)).ReadString('\x00')
 		return 0, fmt.Errorf("pq: server error: %s%s", string(x[1:]), strings.TrimSuffix(msg, "\x00"))
 	}
 	if !proto.ValidLongMessageType(t) && n > proto.MaxMsgLen {
