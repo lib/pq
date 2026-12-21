@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -1441,6 +1442,56 @@ func TestContextCancelBegin(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestRollbackAfterContextCancel(t *testing.T) {
+	t.Parallel()
+	db := pqtest.MustDB(t)
+
+	// Run via *sql.Conn.Raw because running the test trough database/sql is too
+	// slow and unreliable. The Rollback() error is usually nil, but was
+	// sometimes (incorrectly) set driver.ErrBadConn if watchCancel's background
+	// goroutine sets cn.err before Rollback checks it.
+
+	sqlConn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlConn.Close()
+
+	err = sqlConn.Raw(func(driverConn any) error {
+		cn := driverConn.(*conn)
+		cn.err.set(context.Canceled)
+
+		err := cn.Rollback()
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("wrong error: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Unreliable slow test which reproduced the issue.
+	// for range 1000 {
+	// 	ctx, cancel := context.WithCancel(context.Background())
+	// 	tx, err := db.BeginTx(ctx, nil)
+	// 	if err != nil {
+	// 		t.Fatal(err)
+	// 	}
+
+	// 	cancel()
+
+	// 	_, err = tx.QueryContext(ctx, ";")
+	// 	if !errors.Is(err, context.Canceled) {
+	// 		t.Fatalf("wrong error: %v", err)
+	// 	}
+	// 	err = tx.Rollback()
+	// 	if err != nil && !errors.Is(err, context.Canceled) {
+	// 		t.Fatalf("wrong error: %v", err)
+	// 	}
+	// }
 }
 
 func TestTxOptions(t *testing.T) {

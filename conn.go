@@ -577,8 +577,12 @@ func (cn *conn) Rollback() error {
 			cn.txnFinish()
 		}
 	}()
-	if err := cn.err.get(); err != nil {
-		return err
+	if err := cn.err.getForNext(); err != nil {
+		// Don't retry context cancellations on a new connection.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return driver.ErrBadConn
 	}
 
 	err := cn.rollback()
