@@ -18,7 +18,7 @@ services:
     entrypoint: '/init/entry.sh'
     environment:
       'PGPOOL_PARAMS_PORT':              '7432'
-      'PGPOOL_PARAMS_BACKEND_HOSTNAME0': 'pg18'
+      'PGPOOL_PARAMS_BACKEND_HOSTNAME0': 'pg19'
 
   cockroach:
     profiles:    ['cockroach']
@@ -29,8 +29,7 @@ services:
     healthcheck: {test: ['CMD-SHELL', '/cockroach/cockroach node status --insecure --user=pqgo'], start_period: '30s', start_interval: '1s'}
 
   pg19:
-    profiles:    ['pg19']
-    image:       'postgres:19rc2'
+    image:       'postgres:19'
     ports:       ['127.0.0.1:5432:5432']
     entrypoint:  '/init/entry.sh'
     volumes:     ['./testdata/postgres:/init', './testdata/ssl:/ssl']
@@ -41,6 +40,7 @@ services:
       'POSTGRES_USER':     'pqgo'
       'POSTGRES_PASSWORD': 'unused'
   pg18:
+    profiles:    ['pg18']
     image:       'postgres:18'
     ports:       ['127.0.0.1:5432:5432']
     entrypoint:  '/init/entry.sh'
