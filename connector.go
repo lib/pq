@@ -343,8 +343,7 @@ type Config struct {
 	// name but allow it to be overridden by the user.
 	FallbackApplicationName string `postgres:"fallback_application_name" env:"-"`
 
-	// Whether to use SSL. Defaults to "require" (different from libpq's default
-	// of "prefer").
+	// Whether to use SSL. Defaults to [SSLModePrefer] ("prefer").
 	//
 	// [RegisterTLSConfig] can be used to registers a custom [tls.Config], which
 	// can be used by setting sslmode=pqgo-«key» in the connection string.
