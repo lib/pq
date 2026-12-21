@@ -1111,6 +1111,9 @@ func (cn *conn) recvMessage(r *readBuf) (proto.ResponseCode, error) {
 	// Read the type and length of the message that follows.
 	t := proto.ResponseCode(x[0])
 	n := int(binary.BigEndian.Uint32(x[1:])) - 4
+	if n < 0 { // Should never happen.
+		return 0, fmt.Errorf("pq: invalid message length: %d", n)
+	}
 
 	// When PostgreSQL cannot start a backend (e.g., an external process limit),
 	// it sends plain text like "Ecould not fork new process [..]", which
