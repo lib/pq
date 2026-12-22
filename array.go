@@ -28,6 +28,9 @@ var (
 //
 // T may optionally implement [sql.Scanner] and/or [driver.Valuer], which will
 // apply to every array element.
+//
+// Multi-dimensional arrays and arrays that explicitly set the bounds
+// ([0:1]={3,4}) are currently not supported.
 type ArrayOf[T any] []T
 
 func (a *ArrayOf[T]) Scan(src any) error {
