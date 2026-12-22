@@ -1718,6 +1718,19 @@ func TestAuth(t *testing.T) {
 			{"user=pqgo password=unused require_auth=none", ``},
 			{"user=pqgo password=unused require_auth=!none", `"!none" failed: server did not perform any authentication`},
 			{"user=pqgo password=unused require_auth=md5,password,scram-sha-256", `"md5,password,scram-sha-256" failed: server did not perform any authentication`},
+
+			// channel_binding
+			// Only supported by SCRAM, should error out on other auth types
+			{"user=pqgomd5 password=wordpass channel_binding=require", `pq: channel binding required but not supported by server's authentication request`},
+			{"user=pqgopassword password=wordpass channel_binding=require", `pq: channel binding required but not supported by server's authentication request`},
+			{"user=pqgoscram password=wordpass channel_binding=disable", ``},
+			{ // This (correctly) errors on cockroachdb as it doesn't support SCRAM-SHA-256-PLUS
+				"user=pqgoscram password=wordpass channel_binding=require",
+				map[bool]string{
+					true:  "pq: channel binding required but not supported by server's authentication request",
+					false: "",
+				}[pqtest.Cockroach()],
+			},
 		}
 
 		for _, tt := range tests {

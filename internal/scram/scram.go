@@ -1,6 +1,6 @@
 // Package scram implements a SCRAM-{SHA-1,etc} client per RFC5802.
 //
-// http://tools.ietf.org/html/rfc5802
+// https://www.rfc-editor.org/rfc/rfc5802.html
 package scram
 
 import (
@@ -38,10 +38,12 @@ type Client struct {
 	out     bytes.Buffer
 	err     error
 
-	clientNonce []byte
-	serverNonce []byte
-	saltedPass  []byte
-	authMsg     bytes.Buffer
+	clientNonce       []byte
+	serverNonce       []byte
+	saltedPass        []byte
+	authMsg           bytes.Buffer
+	channelBinding    bool
+	tlsServerEndPoint []byte
 }
 
 // NewClient returns a new SCRAM-* client with the provided hash algorithm.
@@ -58,6 +60,26 @@ func NewClient(newHash func() hash.Hash, user, pass string) *Client {
 
 // Set client nonce for tests.
 func (c *Client) setNonce(nonce []byte) { c.clientNonce = nonce }
+
+// ChannelBinding enables the use of TLS channel binding.
+//
+// enabled indicates if the client wants channel binding. This should usually be
+// true, unless explicitly disabled by a user option or the like.
+//
+// Endpoint should be a hash of the server's certificate, as per the
+// 'tls-server-end-point' channel binding type. This allows the server to verify
+// the SCRAM authentication matches the TLS certificate.
+//
+// Ref:
+//
+// https://www.rfc-editor.org/rfc/rfc5802.html#section-6 (the 'tls-unique'
+// described there is considered insecure/deprecated, PostgreSQL only implements
+// 'tls-server-end-point').
+//
+// https://www.rfc-editor.org/rfc/rfc5929.html#section-4
+func (c *Client) ChannelBinding(enabled bool, endpoint []byte) {
+	c.channelBinding, c.tlsServerEndPoint = enabled, endpoint
+}
 
 // AcceptIterations sets the minimum number of iterations that we accept.
 //
@@ -112,8 +134,15 @@ func (c *Client) stepClientFirst(in []byte) error {
 	escaper.WriteString(&c.authMsg, c.user)
 	c.authMsg.WriteString(",r=")
 	c.authMsg.Write(c.clientNonce)
+	switch {
+	case c.channelBinding && len(c.tlsServerEndPoint) > 0: // Server and client both support channel binding
+		c.out.WriteString("p=tls-server-end-point,,")
+	case len(c.tlsServerEndPoint) > 0: // Client supports channel binding, but server doesn't
+		c.out.WriteString("y,,")
+	default:
+		c.out.WriteString("n,,")
+	}
 
-	c.out.WriteString("n,,")
 	c.out.Write(c.authMsg.Bytes())
 	return nil
 }
@@ -160,10 +189,21 @@ func (c *Client) stepServerFirst(in []byte) error {
 	}
 	c.saltPassword(salt, uint(iterCount))
 
-	// Write client-final message.
-	c.authMsg.WriteString(",c=biws,r=")
+	// Write client-final message
+	c.authMsg.WriteString(",c=")
+	mode := "biws" // No channel binding
+	if c.channelBinding && len(c.tlsServerEndPoint) > 0 {
+		mode = base64.StdEncoding.EncodeToString(append([]byte("p=tls-server-end-point,,"), c.tlsServerEndPoint...))
+	} else if len(c.tlsServerEndPoint) > 0 { // Client supports channel binding but server doesn't.
+		mode = "eSws"
+	}
+	c.authMsg.WriteString(mode)
+	c.authMsg.WriteString(",r=")
 	c.authMsg.Write(c.serverNonce)
-	c.out.WriteString("c=biws,r=")
+
+	c.out.WriteString("c=")
+	c.out.WriteString(mode)
+	c.out.WriteString(",r=")
 	c.out.Write(c.serverNonce)
 	c.out.WriteString(",p=")
 	c.out.Write(c.clientProof())

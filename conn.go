@@ -3,8 +3,10 @@ package pq
 import (
 	"bufio"
 	"context"
+	"crypto"
 	"crypto/md5"
 	"crypto/sha256"
+	"crypto/x509"
 	"database/sql"
 	"database/sql/driver"
 	"encoding/binary"
@@ -190,6 +192,7 @@ type conn struct {
 	noticeHandler       func(*Error)        // If not nil, notices will be synchronously sent here
 	notificationHandler func(*Notification) // If not nil, notifications will be synchronously sent here
 	gss                 GSS                 // GSSAPI context
+	tlsServerEndPoint   []byte              // Hash of TLS server's certificate, for SCRAM 'tls-server-end-point' channel binding.
 }
 
 type syncErr struct {
@@ -1343,8 +1346,34 @@ func (cn *conn) ssl(cfg Config, mode SSLMode) error {
 		}
 	}
 
-	cn.c, err = upgrade(cn.c)
-	return err
+	tlscn, err := upgrade(cn.c)
+	if err != nil {
+		return err
+	}
+	if cfg.ChannelBinding != ChannelBindingDisable {
+		err := tlscn.Handshake()
+		if err != nil {
+			return err
+		}
+
+		cert := tlscn.ConnectionState().PeerCertificates[0]
+
+		// Choose the channel binding hash type; use the same hash type used for the
+		// certificate signature, except for MD5 and SHA-1 which use SHA256.
+		hash := crypto.SHA256
+		switch cert.SignatureAlgorithm {
+		case x509.SHA384WithRSA, x509.ECDSAWithSHA384, x509.SHA384WithRSAPSS:
+			hash = crypto.SHA384
+		case x509.SHA512WithRSA, x509.ECDSAWithSHA512, x509.SHA512WithRSAPSS:
+			hash = crypto.SHA512
+		}
+
+		h := hash.New()
+		h.Write(cert.Raw)
+		cn.tlsServerEndPoint = h.Sum(nil)
+	}
+	cn.c = tlscn
+	return nil
 }
 
 func (cn *conn) startup(cfg Config) error {
@@ -1445,6 +1474,9 @@ func (cn *conn) auth(code proto.AuthCode, r *readBuf, cfg Config) error {
 		if len(cn.cfg.RequireAuth) > 0 && !slices.Contains(cn.cfg.RequireAuth, RequireAuthPassword) && !slices.Contains(cn.cfg.RequireAuth, RequireAuthAny) {
 			return fmt.Errorf("pq: authentication method requirement %q failed: server requested %q", cn.cfg.RequireAuth, RequireAuthPassword)
 		}
+		if cn.cfg.ChannelBinding == ChannelBindingRequire {
+			return errors.New("pq: channel binding required but not supported by server's authentication request")
+		}
 		w := cn.writeBuf(proto.PasswordMessage)
 		w.string(cfg.Password)
 		// Don't need to check AuthOk response here; auth() is called in a loop,
@@ -1455,6 +1487,9 @@ func (cn *conn) auth(code proto.AuthCode, r *readBuf, cfg Config) error {
 		if len(cn.cfg.RequireAuth) > 0 && !slices.Contains(cn.cfg.RequireAuth, RequireAuthMD5) && !slices.Contains(cn.cfg.RequireAuth, RequireAuthAny) {
 			return fmt.Errorf("pq: authentication method requirement %q failed: server requested %q", cn.cfg.RequireAuth, RequireAuthMD5)
 		}
+		if cn.cfg.ChannelBinding == ChannelBindingRequire {
+			return errors.New("pq: channel binding required but not supported by server's authentication request")
+		}
 		s := string(r.next(4))
 		w := cn.writeBuf(proto.PasswordMessage)
 		w.string("md5" + md5s(md5s(cfg.Password+cfg.User)+s))
@@ -1464,6 +1499,9 @@ func (cn *conn) auth(code proto.AuthCode, r *readBuf, cfg Config) error {
 	case proto.AuthReqGSS: // GSSAPI, startup
 		if newGss == nil {
 			return fmt.Errorf("pq: kerberos error: no GSSAPI provider registered (import github.com/lib/pq/auth/kerberos)")
+		}
+		if cn.cfg.ChannelBinding == ChannelBindingRequire {
+			return errors.New("pq: channel binding required but not supported by server's authentication request")
 		}
 		cli, err := newGss()
 		if err != nil {
@@ -1520,10 +1558,24 @@ func (cn *conn) auth(code proto.AuthCode, r *readBuf, cfg Config) error {
 		if len(cn.cfg.RequireAuth) > 0 && !slices.Contains(cn.cfg.RequireAuth, RequireAuthScramSHA256) && !slices.Contains(cn.cfg.RequireAuth, RequireAuthAny) {
 			return fmt.Errorf("pq: authentication method requirement %q failed: server requested %q", cn.cfg.RequireAuth, RequireAuthScramSHA256)
 		}
+
+		var supportPlus bool
+		for s := r.string(); s != "" && !supportPlus; s = r.string() {
+			supportPlus = s == "SCRAM-SHA-256-PLUS"
+		}
+		if cfg.ChannelBinding == ChannelBindingRequire && !supportPlus {
+			return errors.New("pq: channel binding required but not supported by server's authentication request")
+		}
+		if !supportPlus {
+			cn.tlsServerEndPoint = nil
+		}
+		channelBinding := (cfg.ChannelBinding == ChannelBindingRequire) || (cfg.ChannelBinding == ChannelBindingPrefer && supportPlus)
+
 		sc := scram.NewClient(sha256.New, cfg.User, cfg.Password)
 		if len(cn.cfg.ScramIterations) == 2 {
 			sc.AcceptIterations(cn.cfg.ScramIterations[0], cn.cfg.ScramIterations[1])
 		}
+		sc.ChannelBinding(cfg.ChannelBinding != ChannelBindingDisable, cn.tlsServerEndPoint)
 		sc.Step(nil)
 		if sc.Err() != nil {
 			return fmt.Errorf("pq: SCRAM-SHA-256 error: %w", sc.Err())
@@ -1531,7 +1583,11 @@ func (cn *conn) auth(code proto.AuthCode, r *readBuf, cfg Config) error {
 		scOut := sc.Out()
 
 		w := cn.writeBuf(proto.SASLResponse)
-		w.string("SCRAM-SHA-256")
+		if channelBinding {
+			w.string("SCRAM-SHA-256-PLUS")
+		} else {
+			w.string("SCRAM-SHA-256")
+		}
 		w.int32(len(scOut))
 		w.bytes(scOut)
 		err := cn.send(w)

@@ -49,6 +49,9 @@ type (
 	// RequireAuth is a require_auth setting.
 	RequireAuth string
 
+	// ChannelBinding is a channel_binding setting.
+	ChannelBinding string
+
 	// RequireAuths is a require_auth setting.
 	RequireAuths []RequireAuth
 )
@@ -219,6 +222,20 @@ func (r RequireAuths) String() string {
 	}
 	return b.String()
 }
+
+// Values for [ChannelBinding] that pq supports.
+const (
+	// The connection must employ channel binding.
+	ChannelBindingRequire = ChannelBinding("require")
+
+	// The client will choose channel binding if available. This is the default.
+	ChannelBindingPrefer = ChannelBinding("prefer")
+
+	// Don't use channel binding.
+	ChannelBindingDisable = ChannelBinding("disable")
+)
+
+var channelBindings = []ChannelBinding{ChannelBindingRequire, ChannelBindingPrefer, ChannelBindingDisable}
 
 // Connector represents a fixed configuration for the pq driver with a given
 // dsn. Connector satisfies the [database/sql/driver.Connector] interface and
@@ -521,6 +538,15 @@ type Config struct {
 	// to skip authentication altogether.
 	RequireAuth RequireAuths `postgres:"require_auth" env:"PGREQUIREAUTH"`
 
+	// Controls the client's use of channel binding.
+	//
+	// Channel binding is a method for the server to authenticate itself to the
+	// client. It is only supported over SSL connections with PostgreSQL 11 or
+	// later servers using the SCRAM authentication method.
+	//
+	// Set to "prefer" by default.
+	ChannelBinding ChannelBinding `postgres:"channel_binding" env:"PGCHANNELBINDING"`
+
 	// Runtime parameters: any unrecognized parameter in the DSN will be added
 	// to this and sent to PostgreSQL during startup.
 	Runtime map[string]string `postgres:"-" env:"-"`
@@ -645,6 +671,7 @@ func newConfig(dsn string, env []string) (Config, error) {
 		Port:               5432,
 		SSLSNI:             true,
 		SSLMode:            SSLModePrefer,
+		ChannelBinding:     ChannelBindingPrefer,
 		MinProtocolVersion: "3.0",
 		MaxProtocolVersion: "3.0",
 		Keepalives:         true,
@@ -934,6 +961,7 @@ func (cfg *Config) setFromTag(o map[string]string, tag string, service bool) err
 			hostaddr              = (tag == "postgres" && k == "hostaddr") || (tag == "env" && k == "PGHOSTADDR")
 			port                  = (tag == "postgres" && k == "port") || (tag == "env" && k == "PGPORT")
 			sslmode               = (tag == "postgres" && k == "sslmode") || (tag == "env" && k == "PGSSLMODE")
+			channelbinding        = (tag == "postgres" && k == "channel_binding") || (tag == "env" && k == "PGCHANNELBINDING")
 			sslnegotiation        = (tag == "postgres" && k == "sslnegotiation") || (tag == "env" && k == "PGSSLNEGOTIATION")
 			targetsessionattrs    = (tag == "postgres" && k == "target_session_attrs") || (tag == "env" && k == "PGTARGETSESSIONATTRS")
 			loadbalancehosts      = (tag == "postgres" && k == "load_balance_hosts") || (tag == "env" && k == "PGLOADBALANCEHOSTS")
@@ -1004,6 +1032,9 @@ func (cfg *Config) setFromTag(o map[string]string, tag string, service bool) err
 				}
 				if (sslminprotocolversion || sslmaxprotocolversion) && !slices.Contains(sslProtocolVersions, SSLProtocolVersion(v)) {
 					return fmt.Errorf(f+`%q is not supported; supported values are %s`, k, v, pqutil.Join(sslProtocolVersions))
+				}
+				if channelbinding && !slices.Contains(channelBindings, ChannelBinding(v)) {
+					return fmt.Errorf(f+`%q is not supported; supported values are %s`, k, v, pqutil.Join(channelBindings))
 				}
 				if host {
 					vv := strings.Split(v, ",")
@@ -1193,7 +1224,7 @@ func (cfg Config) string() string {
 		switch k {
 		case "datestyle", "client_encoding":
 			continue
-		case "host", "port", "user", "sslsni", "sslmode", "min_protocol_version", "max_protocol_version",
+		case "host", "port", "user", "sslsni", "sslmode", "min_protocol_version", "max_protocol_version", "channel_binding",
 			"keepalives", "keepalives_idle", "keepalives_interval", "keepalives_count":
 			if !cfg.isset(k) {
 				continue
