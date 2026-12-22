@@ -17,6 +17,8 @@ unreleased
 
 - Implement `require_auth` connection parameter ([#1310]).
 
+- Implement the `channel_binding` connection parameter ([#1461]).
+
 - Implement setting minimum and maximum SCRAM iteration count with
   `pqgo_scram_iterations=min,max` and `$PQGOSCRAMITERATIONS=min,max`. The
   default is 1000 and 10_000_000. ([#1444]).
@@ -51,6 +53,7 @@ unreleased
 [#1444]: https://github.com/lib/pq/pull/1444
 [#1448]: https://github.com/lib/pq/pull/1448
 [#1460]: https://github.com/lib/pq/pull/1460
+[#1461]: https://github.com/lib/pq/pull/1461
 
 
 v1.12.3 (2026-04-03)

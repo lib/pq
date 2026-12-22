@@ -64,7 +64,7 @@ func getTLSConfigClone(key string) *tls.Config {
 //
 // Don't refer to Config.SSLMode here, as the mode in arguments may be different
 // in case of sslmode=allow or prefer.
-func ssl(cfg Config, mode SSLMode) (func(net.Conn) (net.Conn, error), error) {
+func ssl(cfg Config, mode SSLMode) (func(net.Conn) (*tls.Conn, error), error) {
 	var (
 		home = pqutil.Home(true)
 		// Don't set defaults here, because tlsConf may be overwritten if a
@@ -154,7 +154,7 @@ func ssl(cfg Config, mode SSLMode) (func(net.Conn) (net.Conn, error), error) {
 	// TODO: I think this can be removed?
 	tlsConf.Renegotiation = tls.RenegotiateFreelyAsClient
 
-	return func(conn net.Conn) (net.Conn, error) {
+	return func(conn net.Conn) (*tls.Conn, error) {
 		client := tls.Client(conn, tlsConf)
 		if verifyCaOnly {
 			err := client.Handshake()
