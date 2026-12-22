@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/lib/pq/internal/pqtime"
@@ -107,13 +106,13 @@ func textDecode(ps *parameterStatus, s []byte, typ oid.Oid) (any, error) {
 		}
 		return b, err
 	case oid.T_timestamptz:
-		return parseTS(ps.currentLocation, string(s))
+		return parseTS(ps.currentLocation, s)
 	case oid.T_timestamp, oid.T_date:
-		return parseTS(nil, string(s))
+		return parseTS(nil, s)
 	case oid.T_time:
-		return parseTime(typ, s)
+		return pqtime.ParseTime(s, false)
 	case oid.T_timetz:
-		return parseTime(typ, s)
+		return pqtime.ParseTime(s, true)
 	case oid.T_bool:
 		return s[0] == 't', nil
 	case oid.T_int8, oid.T_int4, oid.T_int2:
@@ -195,58 +194,6 @@ func appendEscapedText(buf []byte, text string) []byte {
 	return result
 }
 
-func parseTime(typ oid.Oid, s []byte) (time.Time, error) {
-	str := string(s)
-
-	f := "15:04:05"
-	if typ == oid.T_timetz {
-		f = "15:04:05-07"
-		// PostgreSQL just sends the hour if the minute and second is 0:
-		//   22:04:59+00
-		//   22:04:59+08
-		//   22:04:59+08:30
-		//   22:04:59+08:30:40
-		//   23:00:00.112321+02:12:13
-		// So add those to the format string.
-		c := strings.Count(str, ":")
-		if c > 3 {
-			f = "15:04:05-07:00:00"
-		} else if c > 2 {
-			f = "15:04:05-07:00"
-		}
-	}
-
-	// Go doesn't parse 24:00, so manually set that to midnight on Jan 2. 24:00
-	// is never with subseconds but may have a timezone:
-	//   24:00:00
-	//   24:00:00+08
-	//   24:00:00-08:01:01
-	var is2400Time bool
-	if strings.HasPrefix(str, "24:00:00") {
-		is2400Time = true
-		if len(str) > 8 {
-			str = "00:00:00" + str[8:]
-		} else {
-			str = "00:00:00"
-		}
-	}
-
-	t, err := time.Parse(f, str)
-	if err != nil {
-		return time.Time{}, errors.New("pq: " + err.Error())
-	}
-	if is2400Time {
-		t = t.Add(24 * time.Hour)
-	}
-	// TODO(v2): it uses UTC, which it shouldn't. But I'm afraid changing it now
-	// will break people's code.
-	//if typ == oid.T_time {
-	//	// Don't use UTC but time.FixedZone("", 0)
-	//	t = t.In(globalLocationCache.getLocation(0))
-	//}
-	return t, nil
-}
-
 var (
 	infinityTSEnabled  = false
 	infinityTSNegative time.Time
@@ -294,30 +241,31 @@ func disableInfinityTS() {
 // ("ISO, MDY"), the only one we currently support. This accounts for the
 // discrepancies between the parsing available with time.Parse and the Postgres
 // date formatting quirks.
-func parseTS(currentLocation *time.Location, str string) (any, error) {
-	switch str {
-	case "-infinity":
+func parseTS(currentLocation *time.Location, v []byte) (any, error) {
+	if bytes.Equal(v, []byte("-infinity")) {
 		if infinityTSEnabled {
 			return infinityTSNegative, nil
 		}
-		return []byte(str), nil
-	case "infinity":
+		return v, nil
+	} else if bytes.Equal(v, []byte("infinity")) {
 		if infinityTSEnabled {
 			return infinityTSPositive, nil
 		}
-		return []byte(str), nil
+		return v, nil
 	}
-	t, err := ParseTimestamp(currentLocation, str)
+
+	t, err := pqtime.Parse(currentLocation, string(v))
 	if err != nil {
 		err = errors.New("pq: " + err.Error())
 	}
 	return t, err
 }
 
-// ParseTimestamp parses Postgres' text format. It returns a time.Time in
-// currentLocation iff that time's offset agrees with the offset sent from the
-// Postgres server. Otherwise, ParseTimestamp returns a time.Time with the fixed
-// offset offset provided by the Postgres server.
+// ParseTimestamp parses Postgres' text format.
+//
+// It returns a time.Time in currentLocation iff that time's offset agrees with
+// the offset sent from the Postgres server. Otherwise, ParseTimestamp returns a
+// time.Time with the fixed offset offset provided by the Postgres server.
 func ParseTimestamp(currentLocation *time.Location, str string) (time.Time, error) {
 	return pqtime.Parse(currentLocation, str)
 }

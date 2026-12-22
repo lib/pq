@@ -50,8 +50,7 @@ func Parse(currentLocation *time.Location, str string) (time.Time, error) {
 	p := timestampParser{}
 
 	monSep := strings.IndexRune(str, '-')
-	// this is Gregorian year, not ISO Year
-	// In Gregorian system, the year 1 BC is followed by AD 1
+	// this is Gregorian year, not ISO Year. In Gregorian system, the year 1 BC is followed by AD 1
 	year := p.mustAtoi(str, 0, monSep)
 	daySep := monSep + 3
 	month := p.mustAtoi(str, monSep+1, daySep)
@@ -79,14 +78,11 @@ func Parse(currentLocation *time.Location, str string) (time.Time, error) {
 		second = p.mustAtoi(str, secSep+1, secEnd)
 	}
 	remainderIdx := monSep + len("01-01 00:00:00") + 1
-	// Three optional (but ordered) sections follow: the
-	// fractional seconds, the time zone offset, and the BC
-	// designation. We set them up here and adjust the other
-	// offsets if the preceding sections exist.
 
-	nanoSec := 0
-	tzOff := 0
-
+	// Three optional (but ordered) sections follow: the fractional seconds, the
+	// time zone offset, and the BC designation. We set them up here and adjust
+	// the other offsets if the preceding sections exist.
+	var nanoSec, tzOff int
 	if remainderIdx < len(str) && str[remainderIdx] == '.' {
 		fracStart := remainderIdx + 1
 		fracOff := strings.IndexAny(str[fracStart:], "-+Z ")
@@ -127,7 +123,6 @@ func Parse(currentLocation *time.Location, str string) (time.Time, error) {
 	}
 
 	var isoYear int
-
 	if isBC {
 		isoYear = 1 - year
 		remainderIdx += 3
@@ -137,10 +132,8 @@ func Parse(currentLocation *time.Location, str string) (time.Time, error) {
 	if remainderIdx < len(str) {
 		return time.Time{}, fmt.Errorf("expected end of input, got %v", str[remainderIdx:])
 	}
-	t := time.Date(isoYear, time.Month(month), day,
-		hour, minute, second, nanoSec,
-		globalLocationCache.getLocation(tzOff))
 
+	t := time.Date(isoYear, time.Month(month), day, hour, minute, second, nanoSec, globalLocationCache.getLocation(tzOff))
 	if currentLocation != nil {
 		// Set the location of the returned Time based on the session's
 		// TimeZone value, but only if the local time zone database agrees with
@@ -151,7 +144,6 @@ func Parse(currentLocation *time.Location, str string) (time.Time, error) {
 			t = lt
 		}
 	}
-
 	return t, p.err
 }
 

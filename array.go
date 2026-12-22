@@ -11,6 +11,7 @@ import (
 	"time"
 	_ "unsafe"
 
+	"github.com/lib/pq/internal/pqtime"
 	"github.com/lib/pq/internal/pqutil"
 )
 
@@ -68,7 +69,7 @@ func (a *ArrayOf[T]) scan(src []byte) error {
 				}
 				return fmt.Errorf("pq: array index %d: cannot convert NULL to time.Time", i)
 			}
-			t, err := ParseTimestamp(nil, string(v))
+			t, err := pqtime.Parse(nil, string(v))
 			if err != nil {
 				return fmt.Errorf("array index %d: %w", i, err)
 			}
