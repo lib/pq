@@ -47,6 +47,14 @@ func TestArrayParse(t *testing.T) {
 			{'"'}, {'"'}, {'"'}, {'"'}, {'"'}, {'"'},
 		}},
 		{`{axyzb}`, `xyz`, []int{2}, [][]byte{{'a'}, {'b'}}},
+
+		{`[0:2]={a,b,c}`, `,`, []int{3}, [][]byte{{'a'}, {'b'}, {'c'}}},
+		{`[-1:1]={1,2,3}`, `,`, []int{3}, [][]byte{{'1'}, {'2'}, {'3'}}},
+		{`[10:12]={x,y,z}`, `,`, []int{3}, [][]byte{{'x'}, {'y'}, {'z'}}},
+		{`[0:0]={}`, `,`, nil, [][]byte{}},
+		{`[0:1]={",",";"}`, `,`, []int{2}, [][]byte{{','}, {';'}}},
+		{`[0:1]={{"a","b"},{"c","d"}}`, `,`, []int{2, 2}, [][]byte{{'a'}, {'b'}, {'c'}, {'d'}}},
+		{`[1:1][-2:-1][3:5]={{{1,2,3},{4,5,6}}}`, `,`, []int{1, 2, 3}, [][]byte{{'1'}, {'2'}, {'3'}, {'4'}, {'5'}, {'6'}}},
 	}
 
 	t.Parallel()
@@ -85,6 +93,9 @@ func TestArrayParseError(t *testing.T) {
 		{`{{x}`, "expected '}' at offset 4"},
 		{`{""x}`, "unexpected 'x' at offset 3"},
 		{`{{a},{b,c}}`, "multidimensional arrays must have elements with matching dimensions"},
+
+		{`[0:2{1,2,3}`, "pq: unable to parse array: no '=' after bounds"},
+		{`[0:2]=1,2,3`, "pq: unable to parse array; expected '{' at offset 5"},
 	}
 
 	for _, tt := range tests {

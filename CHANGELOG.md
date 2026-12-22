@@ -25,10 +25,12 @@ unreleased
 
 ### Fixes
 
-- `sslnegotiation=direct` didn't work due to missing ALPN protocol [[#1332]).
+- `sslnegotiation=direct` didn't work due to missing ALPN protocol ([#1332]).
 
 - Revert "clearer error when starting a new query while pq is still processing
   another query ([#1272])" as the mechanism proved to be fragile ([#1327]).
+
+- Allow arrays with explicit bounds (`[0:2]={4,5,6}`) ([#1462]).
 
 - The limit on error responses added in v1.11.0 ([#1248]) should only apply on
   errors during the connection phase ([#1326]).
@@ -54,6 +56,7 @@ unreleased
 [#1448]: https://github.com/lib/pq/pull/1448
 [#1460]: https://github.com/lib/pq/pull/1460
 [#1461]: https://github.com/lib/pq/pull/1461
+[#1462]: https://github.com/lib/pq/pull/1462
 
 
 v1.12.3 (2026-04-03)

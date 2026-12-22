@@ -29,8 +29,7 @@ var (
 // T may optionally implement [sql.Scanner] and/or [driver.Valuer], which will
 // apply to every array element.
 //
-// Multi-dimensional arrays and arrays that explicitly set the bounds
-// ([0:1]={3,4}) are currently not supported.
+// Multi-dimensional arrays are currently not supported.
 type ArrayOf[T any] []T
 
 func (a *ArrayOf[T]) Scan(src any) error {
@@ -388,8 +387,28 @@ func appendArrayQuotedText(b, v []byte) []byte {
 //
 // See http://www.postgresql.org/docs/current/static/arrays.html#ARRAYS-IO
 func parseArray(src, del []byte) (dims []int, elems [][]byte, err error) {
+	// Explicit bounds, e.g. [0:1]={3,4} – we just read over it and don't do
+	// anything with them. We could use it to pre-allocate elems and be a bit
+	// faster I suppose, but not sure if it's worth it.
+	//
+	// We also don't really need to validate it IMO; this means we accept
+	// [0:100]={4} as "valid". Validating is just going to add a performance
+	// penalty for no real benefit since we never actually use this information.
+	var off int
+	if len(src) > 0 && src[0] == '[' {
+		var (
+			ok bool
+			d  []byte
+		)
+		d, src, ok = bytes.Cut(src, []byte{'='})
+		if !ok {
+			return nil, nil, fmt.Errorf("pq: unable to parse array: no '=' after bounds")
+		}
+		off = len(d)
+	}
+
 	if len(src) < 1 || src[0] != '{' {
-		return nil, nil, fmt.Errorf("pq: unable to parse array; expected %q at offset %d", '{', 0)
+		return nil, nil, fmt.Errorf("pq: unable to parse array; expected %q at offset %d", '{', off)
 	}
 
 	var depth, i int
@@ -419,8 +438,10 @@ Element:
 			dims[depth-1] = 0
 			i++
 		case '"':
-			var elem = []byte{}
-			var escape bool
+			var (
+				elem   = make([]byte, 0, 4)
+				escape bool
+			)
 			for i++; i < len(src); i++ {
 				if escape {
 					elem = append(elem, src[i])
@@ -443,7 +464,7 @@ Element:
 				if bytes.HasPrefix(src[i:], del) || src[i] == '}' {
 					elem := src[start:i]
 					if len(elem) == 0 {
-						return nil, nil, fmt.Errorf("pq: unable to parse array; unexpected %q at offset %d", src[i], i)
+						return nil, nil, fmt.Errorf("pq: unable to parse array; unexpected %q at offset %d", src[i], off+i)
 					}
 					if bytes.Equal(elem, []byte("NULL")) {
 						elem = nil
@@ -465,7 +486,7 @@ Element:
 			depth--
 			i++
 		} else {
-			return nil, nil, fmt.Errorf("pq: unable to parse array; unexpected %q at offset %d", src[i], i)
+			return nil, nil, fmt.Errorf("pq: unable to parse array; unexpected %q at offset %d", src[i], off+i)
 		}
 	}
 
@@ -475,11 +496,11 @@ Close:
 			depth--
 			i++
 		} else {
-			return nil, nil, fmt.Errorf("pq: unable to parse array; unexpected %q at offset %d", src[i], i)
+			return nil, nil, fmt.Errorf("pq: unable to parse array; unexpected %q at offset %d", src[i], off+i)
 		}
 	}
 	if depth > 0 {
-		err = fmt.Errorf("pq: unable to parse array; expected %q at offset %d", '}', i)
+		err = fmt.Errorf("pq: unable to parse array; expected %q at offset %d", '}', off+i)
 	}
 	if err == nil {
 		for _, d := range dims {
