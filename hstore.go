@@ -1,4 +1,4 @@
-package hstore
+package pq
 
 import (
 	"bytes"

@@ -1,4 +1,4 @@
-package hstore
+package pq
 
 import (
 	"database/sql"
@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/lib/pq"
 	"github.com/lib/pq/internal/pqtest"
 )
 
