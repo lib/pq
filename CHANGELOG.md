@@ -42,6 +42,8 @@ unreleased
 - Use correct environment variable name for `PGSSLMINPROTOCOLVERSION` and
   `PGSSLMAXPROTOCOLVERSION` ([#1310]).
 
+- Timeout query cancellation requests ([#1464]).
+
 - Make sure Rollback() returns a context.Canceled error on context cancellation,
   instead of driver.ErrBadConn. ([#1458]).
 
@@ -57,6 +59,7 @@ unreleased
 [#1460]: https://github.com/lib/pq/pull/1460
 [#1461]: https://github.com/lib/pq/pull/1461
 [#1462]: https://github.com/lib/pq/pull/1462
+[#1464]: https://github.com/lib/pq/pull/1464
 
 
 v1.12.3 (2026-04-03)
