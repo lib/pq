@@ -421,7 +421,10 @@ type Config struct {
 	KrbSpn string `postgres:"krbspn" env:"-"`
 
 	// Maximum time to wait while connecting, in seconds. Zero, negative, or not
-	// specified waits indefinitely
+	// specified waits indefinitely.
+	//
+	// This is also used for cancellation request timeouts, where it defaults to
+	// 10 seconds.
 	ConnectTimeout time.Duration `postgres:"connect_timeout" env:"PGCONNECT_TIMEOUT"`
 
 	// Use TCP keepalives; enabled by default.

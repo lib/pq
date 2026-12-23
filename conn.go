@@ -1267,7 +1267,12 @@ func (cn *conn) watchCancel(ctx context.Context, fromStmt bool) func() {
 			if !fromStmt {
 				cn.err.set(ctx.Err()) // Set the connection state to bad so it does not get reused.
 			}
-			cn.sendCancelRequest() // TODO: maybe handle error, somehow?
+			err := cn.sendCancelRequest()
+			if err != nil {
+				// TODO: maybe handle error, somehow? Maybe add option to print
+				// to stderr? Or log callback?
+				_ = err
+			}
 		}
 	}()
 
@@ -1289,7 +1294,11 @@ func (cn *conn) sendCancelRequest() error {
 	cfg := cn.cfg.Clone()
 
 	// Can't pass in context from parent, as that one may be cancelled.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // TODO: use connect_timeout?
+	timeout := 10 * time.Second
+	if cfg.ConnectTimeout > 0 {
+		timeout = cfg.ConnectTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	c, err := dial(ctx, cn.dialer, cfg)
@@ -1310,7 +1319,14 @@ func (cn *conn) sendCancelRequest() error {
 		return err
 	}
 
-	// Read until EOF to ensure that the server received the cancel.
+	// This should always be fast and we're not going to re-use this connection,
+	// so okay to just timeout.
+	//
+	// Note we set this deadline *after* sending the request on purpose, since
+	// that part is critical. But reading the response: not so much.
+	if err := c.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return err
+	}
 	_, err = io.Copy(io.Discard, c)
 	return err
 }
