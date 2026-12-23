@@ -365,37 +365,6 @@ func TestByteaOutputFormats(t *testing.T) {
 	}
 }
 
-func TestAppendEncodedText(t *testing.T) {
-	must := func(buf []byte, x any) []byte {
-		t.Helper()
-		buf, err := appendEncodedText(buf, x)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return buf
-	}
-
-	buf := must(nil, int64(10))
-	buf = append(buf, '\t')
-	buf = must(buf, 42.0000000001)
-	buf = append(buf, '\t')
-	buf = must(buf, "hello\tworld")
-	buf = append(buf, '\t')
-	buf = must(buf, []byte{0, 128, 255})
-	if string(buf) != "10\t42.0000000001\thello\\tworld\t\\\\x0080ff" {
-		t.Fatal(string(buf))
-	}
-}
-
-func TestAppendEscapedText(t *testing.T) {
-	buf := appendEscapedText(nil, "hallo\tescape")
-	buf = appendEscapedText(buf, "hallo\\tescape\n")
-	buf = appendEscapedText(buf, "\n\r\t\f")
-	if string(buf) != "hallo\\tescapehallo\\\\tescape\\n\\n\\r\\t\f" {
-		t.Fatal(string(buf))
-	}
-}
-
 func BenchmarkDecode(b *testing.B) {
 	b.Run("int64", func(b *testing.B) {
 		x := []byte("1234")

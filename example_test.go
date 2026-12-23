@@ -149,10 +149,13 @@ func Example_copyFromStdin() {
 	// Insert rows.
 	users := []struct {
 		Name string
-		Age  int
+		//Age int
+		Age sql.NullInt32
 	}{
-		{"Donald Duck", 36},
-		{"Scrooge McDuck", 86},
+		// Use nil or sql.Null* for NULL; pq escapes string values for you, so
+		// using `\N` string won't work as that will get escaped to \\N.
+		{"Scrooge McDuck", sql.NullInt32{Valid: false}},
+		{"Donald Duck", sql.NullInt32{Valid: true, Int32: 36}},
 	}
 	for _, user := range users {
 		_, err = stmt.Exec(user.Name, user.Age)
@@ -181,7 +184,7 @@ func Example_copyFromStdin() {
 	for rows.Next() {
 		var (
 			name string
-			age  int
+			age  sql.NullInt32
 		)
 		err := rows.Scan(&name, &age)
 		if err != nil {
@@ -191,8 +194,8 @@ func Example_copyFromStdin() {
 	}
 
 	// Output:
-	// Donald Duck 36
-	// Scrooge McDuck 86
+	// Donald Duck {36 true}
+	// Scrooge McDuck {0 false}
 }
 
 func ExampleNewConnector() {
@@ -352,16 +355,27 @@ func ExampleAs() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer db.Close()
+
+	_, err = db.Exec("create temp table t (email text); create unique index on t(lower(email))")
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	email := "hello@example.com"
-
-	_, err = db.Exec("insert into t (email) values ($1)", email)
-	if pqErr := pq.As(err, pqerror.UniqueViolation); pqErr != nil {
-		log.Fatalf("email %q already exsts", email)
+	for range 2 {
+		_, err = db.Exec("insert into t (email) values ($1)", email)
+		if pqErr := pq.As(err, pqerror.UniqueViolation); pqErr != nil {
+			fmt.Printf("email %q already exists\n", email)
+		} else if err != nil {
+			log.Fatalf("unknown error: %s", err)
+		} else {
+			fmt.Println("inserted row")
+		}
 	}
-	if err != nil {
-		log.Fatalf("unknown error: %s", err)
-	}
+	// Output:
+	// inserted row
+	// email "hello@example.com" already exists
 }
 
 func ExampleArrayOf_string() {

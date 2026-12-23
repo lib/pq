@@ -105,14 +105,18 @@ You can perform bulk imports by preparing a "COPY [..] FROM STDIN" statement in
 a transaction ([sql.Tx]). The returned [sql.Stmt] handle can then be repeatedly
 "executed" to copy data into the target table. After all data has been processed
 you should call Exec() once with no arguments to flush all buffered data. Any
-call to Exec() might return an error which should be handled appropriately, but
-because of the internal buffering an error returned by Exec() might not be
-related to the data passed in the call that failed.
+call to Exec() might return an error which should be handled, but because of the
+internal buffering an error returned by Exec() might not be related to the data
+passed in the call that failed.
 
 It is not possible to COPY outside of an explicit transaction in pq.
 
-Use nil for NULL, or explicitly add WITH NULL 'SOME STRING' (the default of \N
-doesn't work).
+Use nil or [sql.Null] for NULL, \N won't work as pq escapes string values, so
+that will get escaped to \\N.
+
+Alternatively, you can set another string sentinel value by adding "WITH NULL
+'SOME STRING'" in the query, but that will break nil and sql.Null as they're
+always sent as \N.
 
 # Notifications
 
