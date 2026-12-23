@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/lib/pq/internal/proto"
 )
@@ -91,7 +93,7 @@ awaitCopyInResponse:
 		}
 	}
 
-	// something went wrong, abort COPY before we return
+	// Something went wrong, abort COPY before we return.
 	b = cn.writeBuf(proto.CopyFail)
 	b.string(resErr.Error())
 	err = cn.send(b)
@@ -108,7 +110,7 @@ awaitCopyInResponse:
 		switch t {
 		case proto.CopyDoneResponse, proto.CommandComplete, proto.ErrorResponse:
 		case proto.ReadyForQuery:
-			// correctly aborted, we're done
+			// Correctly aborted, we're done.
 			cn.processReadyForQuery(r)
 			return nil, resErr
 		default:
@@ -142,7 +144,6 @@ func (ci *copyin) resploop() {
 		}
 		switch t {
 		case proto.CommandComplete:
-			// complete
 			res, _, err := ci.cn.parseComplete(r.string())
 			if err != nil {
 				panic(err)
@@ -246,8 +247,8 @@ func (ci *copyin) Exec(v []driver.Value) (driver.Result, error) {
 		numValues = len(v)
 		err       error
 	)
-	for i, value := range v {
-		ci.buffer, err = appendEncodedText(ci.buffer, value)
+	for i, vv := range v {
+		ci.buffer, err = appendEncodedText(ci.buffer, vv)
 		if err != nil {
 			return nil, ci.cn.handleError(err)
 		}
@@ -255,7 +256,6 @@ func (ci *copyin) Exec(v []driver.Value) (driver.Result, error) {
 			ci.buffer = append(ci.buffer, '\t')
 		}
 	}
-
 	ci.buffer = append(ci.buffer, '\n')
 
 	if len(ci.buffer) > ciBufferFlushSize {
@@ -263,7 +263,7 @@ func (ci *copyin) Exec(v []driver.Value) (driver.Result, error) {
 		if err != nil {
 			return nil, ci.cn.handleError(err)
 		}
-		// reset buffer, keep bytes for message identifier and length
+		// Reset buffer, keep bytes for message identifier and length.
 		ci.buffer = ci.buffer[:5]
 	}
 
@@ -333,4 +333,63 @@ func (ci *copyin) Close() error {
 		return err
 	}
 	return nil
+}
+
+// appendEncodedText encodes item in text format as required by COPY
+// and appends to buf
+func appendEncodedText(buf []byte, x any) ([]byte, error) {
+	switch v := x.(type) {
+	case int64:
+		return strconv.AppendInt(buf, v, 10), nil
+	case float64:
+		return strconv.AppendFloat(buf, v, 'f', -1, 64), nil
+	case []byte:
+		return appendEscapedText(buf, string(encodeBytea(v))), nil
+	case string:
+		return appendEscapedText(buf, v), nil
+	case bool:
+		return strconv.AppendBool(buf, v), nil
+	case time.Time:
+		return append(buf, formatTS(v)...), nil
+	case nil:
+		return append(buf, `\N`...), nil
+	default:
+		return nil, fmt.Errorf("pq: encode: unknown type for %T", v)
+	}
+}
+
+func appendEscapedText(buf []byte, text string) []byte {
+	escapeNeeded := false
+	startPos := 0
+
+	// check if we need to escape
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c == '\\' || c == '\n' || c == '\r' || c == '\t' {
+			escapeNeeded = true
+			startPos = i
+			break
+		}
+	}
+	if !escapeNeeded {
+		return append(buf, text...)
+	}
+
+	// copy till first char to escape, iterate the rest
+	result := append(buf, text[:startPos]...)
+	for i := startPos; i < len(text); i++ {
+		switch c := text[i]; c {
+		case '\\':
+			result = append(result, '\\', '\\')
+		case '\n':
+			result = append(result, '\\', 'n')
+		case '\r':
+			result = append(result, '\\', 'r')
+		case '\t':
+			result = append(result, '\\', 't')
+		default:
+			result = append(result, c)
+		}
+	}
+	return result
 }

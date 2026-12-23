@@ -1,6 +1,7 @@
 package pq
 
 import (
+	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"fmt"
@@ -66,19 +67,27 @@ func TestCopyInErrorOutsideTransaction(t *testing.T) {
 
 func TestCopyInNull(t *testing.T) {
 	tests := []struct {
-		null any
-		copy string
+		query string
+		cols  [2]any
+		want  [2]any
 	}{
-		{nil, `copy tbl (i, t) from stdin`},
-		{`NULL`, `copy tbl (i, t) from stdin with null 'NULL'`},
-		{``, `copy tbl (i, t) from stdin with null ''`},
-		{`\N`, `copy tbl (i, t) from stdin with null '\\N'`},
-
-		// The default doesn't work as copyin.Exec() calls appendEncodedText(),
-		// which escapes \N to \\N. To fix it we need to read query, see if
-		// "WITH NULL" was passed, and don't escape that text (of the default of
-		// \N).
-		//{`\N`, `copy tbl (i, t) from stdin`},
+		{`copy tbl (i, t) from stdin`, [2]any{nil, nil}, [2]any{nil, nil}},        // nil is null.
+		{`copy tbl (i, t) from stdin`, [2]any{`1`, `\N`}, [2]any{int64(1), `\N`}}, // We (correctly) escape \N.
+		// Can set "with null".
+		{`copy tbl (i, t) from stdin with null 'NULL'`, [2]any{`NULL`, `null`}, [2]any{nil, `null`}},
+		{`copy tbl (i, t) from stdin with null '\\N'`, [2]any{`\N`, `\n`}, [2]any{nil, `\n`}},
+		{`copy tbl (i, t) from stdin with null ''`, [2]any{``, ``}, [2]any{nil, nil}},
+		// nil is always written as \N, so it won't work when using "with null".
+		{`copy tbl (i, t) from stdin with null 'abc'`, [2]any{`abc`, nil}, [2]any{nil, `N`}},
+		// sql.Null*
+		{`copy tbl (i, t) from stdin`, [2]any{sql.NullInt16{}, sql.NullString{}}, [2]any{nil, nil}},
+		{`copy tbl (i, t) from stdin`, [2]any{sql.NullInt16{Valid: false, Int16: 5}, sql.NullString{Valid: false, String: "a"}}, [2]any{nil, nil}},
+		{`copy tbl (i, t) from stdin`, [2]any{sql.NullInt16{Valid: true, Int16: 5}, sql.NullString{Valid: true, String: "a"}}, [2]any{int64(5), "a"}},
+		// sql.Null[T]
+		{`copy tbl (i, t) from stdin`, [2]any{sql.Null[int]{}, sql.Null[string]{}}, [2]any{nil, nil}},
+		{`copy tbl (i, t) from stdin`, [2]any{sql.Null[int]{Valid: false, V: 5}, sql.Null[string]{Valid: false, V: "a"}}, [2]any{nil, nil}},
+		// TODO: doesn't work in Go 1.23, but does in 1.27? Guess database/sql fixed something?
+		//{`copy tbl (i, t) from stdin`, [2]any{sql.Null[int]{Valid: true, V: 5}, sql.Null[string]{Valid: true, V: "a"}}, [2]any{int64(5), "a"}},
 	}
 
 	for _, tt := range tests {
@@ -88,19 +97,15 @@ func TestCopyInNull(t *testing.T) {
 			tx := pqtest.Begin(t, db)
 
 			pqtest.Exec(t, tx, `create temp table tbl (i int, t text)`)
-			stmt := pqtest.Prepare(t, tx, tt.copy, db)
-			stmt.MustExec(t, 42, "forty-two")
-			stmt.MustExec(t, tt.null, tt.null)
+			stmt := pqtest.Prepare(t, tx, tt.query, db)
+			stmt.MustExec(t, tt.cols[0], tt.cols[1])
 			stmt.MustExec(t)
 			stmt.MustClose(t)
 
-			rows := pqtest.Query[any](t, tx, `select * from tbl`)
-			want := []map[string]any{
-				{"i": int64(42), "t": "forty-two"},
-				{"i": nil, "t": nil},
-			}
-			if !reflect.DeepEqual(rows, want) {
-				t.Errorf("\nhave: %#v\nwant: %#v", rows, want)
+			have := pqtest.QueryRow[any](t, tx, `select * from tbl`)
+			want := map[string]any{"i": tt.want[0], "t": tt.want[1]}
+			if !reflect.DeepEqual(have, want) {
+				t.Errorf("\nhave: %#v\nwant: %#v", have, want)
 			}
 		})
 	}
@@ -261,6 +266,37 @@ func TestCopyInRespLoopConnectionError(t *testing.T) {
 		} else {
 			t.Fatalf("unexpected error: %v", err)
 		}
+	}
+}
+
+func TestAppendEncodedText(t *testing.T) {
+	must := func(buf []byte, x any) []byte {
+		t.Helper()
+		buf, err := appendEncodedText(buf, x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return buf
+	}
+
+	buf := must(nil, int64(10))
+	buf = append(buf, '\t')
+	buf = must(buf, 42.0000000001)
+	buf = append(buf, '\t')
+	buf = must(buf, "hello\tworld")
+	buf = append(buf, '\t')
+	buf = must(buf, []byte{0, 128, 255})
+	if string(buf) != "10\t42.0000000001\thello\\tworld\t\\\\x0080ff" {
+		t.Fatal(string(buf))
+	}
+}
+
+func TestAppendEscapedText(t *testing.T) {
+	buf := appendEscapedText(nil, "hallo\tescape")
+	buf = appendEscapedText(buf, "hallo\\tescape\n")
+	buf = appendEscapedText(buf, "\n\r\t\f")
+	if string(buf) != "hallo\\tescapehallo\\\\tescape\\n\\n\\r\\t\f" {
+		t.Fatal(string(buf))
 	}
 }
 
