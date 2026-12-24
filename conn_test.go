@@ -1925,6 +1925,125 @@ func TestLargeMessage(t *testing.T) {
 	}
 }
 
+func TestPlaceholders(t *testing.T) {
+	tests := []struct {
+		dsn     string
+		query   string
+		args    []any
+		want    []map[string]any
+		wantErr string
+	}{
+		{ // Disabled by default
+			"",
+			`select :one as ":one", :two as ":two", ':three' as ":three"`,
+			[]any{sql.Named("one", 1), sql.Named("two", 2)},
+			nil, `pq: syntax error at or near ":" at column 8 (42601)`,
+		},
+		{ // Rewrite ?
+			"placeholders=questionmark",
+			`select ? as one, ? as two`,
+			[]any{1, 2},
+			[]map[string]any{{"one": "1", "two": "2"}},
+			``,
+		},
+		{ // Can't mix ? and $1
+			"placeholders=questionmark",
+			`select $1 as one, ? as two`,
+			[]any{1, 2},
+			nil,
+			`pq: mixing '$' and '?' placeholders`,
+		},
+
+		{ // Rewrite :named
+			"placeholders=named_colon",
+			`select :one as ":one", :two as ":two", ':three' as ":three"`,
+			[]any{sql.Named("one", 1), sql.Named("two", 2)},
+			[]map[string]any{{":one": "1", ":two": "2", ":three": ":three"}},
+			``,
+		},
+		{ // Should work in any order
+			"placeholders=named_colon",
+			`select :one as ":one", :two as ":two", ':three' as ":three"`,
+			[]any{sql.Named("two", 2), sql.Named("one", 1)},
+			[]map[string]any{{":one": "1", ":two": "2", ":three": ":three"}},
+			``,
+		},
+		{ // Can't mix $1 and :named,
+			"placeholders=named_colon",
+			`select :one as ":one", $2 as ":two"`,
+			[]any{sql.Named("one", 1), sql.Named("two", 2)},
+			nil, `pq: mixing ':' and '$' placeholders`,
+		},
+		{ // Error on :unknown named
+			"placeholders=named_colon",
+			`select :one, :unknown`,
+			[]any{sql.Named("one", 1), sql.Named("two", 2)},
+			nil, `pq: there is no parameter ":unknown"`,
+		},
+		{ // Too many parameters
+			"placeholders=named_colon",
+			`select :one`,
+			[]any{sql.Named("one", 1), sql.Named("two", 2)},
+			nil, `pq: got 2 parameters but the statement requires 1`,
+		},
+
+		{ // Can use multiple placeholder styles (not not in the same query).
+			"placeholders=questionmark,named_at,named_colon",
+			`select $1 as one, $2 as two`,
+			[]any{1, 2}, []map[string]any{{"one": "1", "two": "2"}}, ``,
+		},
+		{"placeholders=questionmark,named_at,named_colon",
+			`select ? as one, ? as two`,
+			[]any{1, 2}, []map[string]any{{"one": "1", "two": "2"}}, ``,
+		},
+		{"placeholders=questionmark,named_at,named_colon",
+			`select :one as one, :two as two`,
+			[]any{sql.Named("one", 1), sql.Named("two", 2)}, []map[string]any{{"one": "1", "two": "2"}}, ``,
+		},
+		{"placeholders=questionmark,named_at,named_colon",
+			`select @one as one, @two as two`,
+			[]any{sql.Named("one", 1), sql.Named("two", 2)}, []map[string]any{{"one": "1", "two": "2"}}, ``,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run("", func(t *testing.T) {
+			db := pqtest.MustDB(t, tt.dsn)
+
+			t.Run("db", func(t *testing.T) {
+				r, err := db.QueryContext(context.Background(), tt.query, tt.args...)
+				if !pqtest.ErrorContains(err, tt.wantErr) {
+					t.Fatalf("wrong error\nhave: %v\nwant: %v", err, tt.wantErr)
+				}
+				if have := pqtest.ReadRows[any](t, r); !reflect.DeepEqual(have, tt.want) {
+					t.Errorf("\nhave: %#v\nwant: %#v", have, tt.want)
+				}
+			})
+			t.Run("stmt", func(t *testing.T) {
+				stmt := pqtest.Prepare(t, db, tt.query)
+				r, err := stmt.QueryContext(context.Background(), tt.args...)
+				if !pqtest.ErrorContains(err, tt.wantErr) {
+					t.Fatalf("wrong error\nhave: %v\nwant: %v", err, tt.wantErr)
+				}
+				if have := pqtest.ReadRows[any](t, r); !reflect.DeepEqual(have, tt.want) {
+					t.Errorf("\nhave: %#v\nwant: %#v", have, tt.want)
+				}
+			})
+			t.Run("tx", func(t *testing.T) {
+				tx := pqtest.Begin(t, db)
+				r, err := tx.QueryContext(context.Background(), tt.query, tt.args...)
+				if !pqtest.ErrorContains(err, tt.wantErr) {
+					t.Fatalf("wrong error\nhave: %v\nwant: %v", err, tt.wantErr)
+				}
+				if have := pqtest.ReadRows[any](t, r); !reflect.DeepEqual(have, tt.want) {
+					t.Errorf("\nhave: %#v\nwant: %#v", have, tt.want)
+				}
+			})
+		})
+	}
+
+}
+
 // reading from circularConn yields content[:prefixLen] once, followed by
 // content[prefixLen:] over and over again. It never returns EOF.
 type circularConn struct {
