@@ -868,6 +868,11 @@ func (cn *conn) PrepareContext(ctx context.Context, q string) (driver.Stmt, erro
 		s, err := cn.prepareCopyIn(q)
 		return s, cn.handleError(err, q)
 	}
+
+	// XXX: no args here yet; need to return the names we found and re-order in
+	// Exec()
+	// q, _, err := pqsql.Rewrite(q, nil, cn.cfg.placeholders)
+
 	s, err := cn.prepareTo(q, cn.gname())
 	if err != nil {
 		return nil, cn.handleError(err, q)
@@ -962,6 +967,11 @@ func (cn *conn) query(query string, args []driver.NamedValue) (*rows, error) {
 		return cn.simpleQuery(query)
 	}
 
+	query, args, err := pqsql.Rewrite(query, args, cn.cfg.placeholders)
+	if err != nil {
+		return nil, err
+	}
+
 	if cn.cfg.BinaryParameters {
 		err := cn.sendBinaryModeQuery(query, args)
 		if err != nil {
@@ -1013,6 +1023,11 @@ func (cn *conn) ExecContext(ctx context.Context, query string, args []driver.Nam
 	if len(args) == 0 {
 		r, _, err := cn.simpleExec(query) // Ignore commandTag, our caller doesn't care.
 		return r, cn.handleError(err, query)
+	}
+
+	query, args, err := pqsql.Rewrite(query, args, cn.cfg.placeholders)
+	if err != nil {
+		return nil, err
 	}
 
 	if cn.cfg.BinaryParameters {

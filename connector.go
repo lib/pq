@@ -23,6 +23,7 @@ import (
 	"github.com/lib/pq/internal/pgservice"
 	"github.com/lib/pq/internal/pqutil"
 	"github.com/lib/pq/internal/proto"
+	"github.com/lib/pq/internal/sqlscan"
 )
 
 type (
@@ -48,12 +49,16 @@ type (
 
 	// RequireAuth is a require_auth setting.
 	RequireAuth string
+	// RequireAuths is a require_auth setting.
+	RequireAuths []RequireAuth
 
 	// ChannelBinding is a channel_binding setting.
 	ChannelBinding string
 
-	// RequireAuths is a require_auth setting.
-	RequireAuths []RequireAuth
+	// Placeholder is a placeholders setting.
+	Placeholder string
+	// Placeholders is a placeholders setting.
+	Placeholders []Placeholder
 )
 
 // Values for [SSLMode] that pq supports.
@@ -200,7 +205,6 @@ const (
 	RequireAuthNotMD5         = RequireAuth("!md5")
 	RequireAuthNotGSS         = RequireAuth("!gss")
 	RequireAuthNotScramSHA256 = RequireAuth("!scram-sha-256")
-
 	// Not (yet) supported by pq
 	// RequireAuthSSPI           = "sspi"
 	// RequireAuthOAuth          = "oauth"
@@ -213,6 +217,29 @@ var requireAuths = []RequireAuth{RequireAuthNone, RequireAuthPassword, RequireAu
 	RequireAuthNotMD5, RequireAuthNotGSS, RequireAuthNotScramSHA256}
 
 func (r RequireAuths) String() string {
+	var b strings.Builder
+	for i, rr := range r {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(string(rr))
+	}
+	return b.String()
+}
+
+// Values for [Placeholders] that pq supports.
+const (
+	// Positional ? placeholders, like MySQL and SQLite.
+	PlaceholdersQuestionMark = Placeholder("questionmark")
+	// Named @name placeholders, like MS-SQL.
+	PlaceholdersNamedAt = Placeholder("named_at")
+	// Named :name placeholders, like Oracle and sqlx.
+	PlaceholdersNamedColon = Placeholder("named_colon")
+)
+
+var placeholders = []Placeholder{PlaceholdersQuestionMark, PlaceholdersNamedAt, PlaceholdersNamedColon}
+
+func (r Placeholders) String() string {
 	var b strings.Builder
 	for i, rr := range r {
 		if i > 0 {
@@ -463,6 +490,31 @@ type Config struct {
 	// supported in libpq.
 	BinaryParameters bool `postgres:"binary_parameters" env:"-"`
 
+	// Which placeholder styles to support.
+	//
+	// PostgreSQL only supports $1-style placeholders. However, pq can rewrite
+	// queries to also support additional placeholder styles:
+	//
+	// questionmark    - positional ? placeholders, like MySQL and SQLite.
+	// question_number - positional ?1 placeholders, like SQLite.
+	// named_at        - named @name placeholders, like MS-SQL.
+	// named_colon     - named :name placeholders, like Oracle and sqlx.
+	//
+	// This accepts a comma-separated list and multiple styles can be used.
+	// However, placeholder styles can not not be mixed in the same query; the
+	// following will return an error:
+	//
+	//   select * from tbl where a=?  and b=:name
+	//   select * from tbl where a=$1 and b=?2
+	//
+	// This incurs a small performance overhead of a few hundred nanoseconds for
+	// typical queries, and a few thousand nanoseconds for long queries.
+	//
+	// The default of an empty string does not rewrite queries.
+	//
+	// This is a pq extension, not supported in libpq.
+	Placeholders Placeholders `postgres:"placeholders" env:"-"`
+
 	// This connection should never use the binary format when receiving query
 	// results from prepared statements. Only provided for debugging. This is a
 	// pq extension, not supported in libpq.
@@ -576,6 +628,9 @@ type Config struct {
 	// awkward to use.
 	set []string `env:"set"`
 
+	// Placeholders converted to sqlscan.Config constant.
+	placeholders sqlscan.Config
+
 	// Only used in newConfig() and tests; joined in the Multi field at the end.
 	multiHost     []string
 	multiHostaddr []netip.Addr
@@ -646,8 +701,8 @@ func NewConfig(dsn string) (Config, error) {
 // Clone returns a copy of the [Config].
 func (cfg Config) Clone() Config {
 	c := cfg
-	c.Runtime, c.Multi, c.RequireAuth, c.set = maps.Clone(cfg.Runtime), slices.Clone(cfg.Multi),
-		slices.Clone(cfg.RequireAuth), slices.Clone(cfg.set)
+	c.Runtime, c.Multi, c.RequireAuth, c.Placeholders, c.set = maps.Clone(cfg.Runtime), slices.Clone(cfg.Multi),
+		slices.Clone(cfg.RequireAuth), slices.Clone(cfg.Placeholders), slices.Clone(cfg.set)
 	return c
 }
 
@@ -973,6 +1028,7 @@ func (cfg *Config) setFromTag(o map[string]string, tag string, service bool) err
 			sslminprotocolversion = (tag == "postgres" && k == "ssl_min_protocol_version") || (tag == "env" && k == "PGSSLMINPROTOCOLVERSION")
 			sslmaxprotocolversion = (tag == "postgres" && k == "ssl_max_protocol_version") || (tag == "env" && k == "PGSSLMAXPROTOCOLVERSION")
 			requireauth           = (tag == "postgres" && k == "require_auth") || (tag == "env" && k == "PGREQUIREAUTH")
+			isplaceholders        = (tag == "postgres" && k == "placeholders")
 			scramiter             = (tag == "postgres" && k == "pqgo_scram_iterations") || (tag == "env" && k == "PQGOSCRAMITERATIONS")
 		)
 		if k == "" || k == "-" {
@@ -1072,6 +1128,31 @@ func (cfg *Config) setFromTag(o map[string]string, tag string, service bool) err
 							return fmt.Errorf(f+`negative require_auth method %q cannot be mixed with non-negative methods`, k, vv[i])
 						}
 						s[i] = RequireAuth(vv[i])
+					}
+					rv.Set(reflect.ValueOf(s))
+				}
+				if isplaceholders {
+					if v == "" {
+						rv.Set(reflect.ValueOf((Placeholders)(nil)))
+						continue
+					}
+					var (
+						vv = strings.Split(v, ",")
+						s  = make(Placeholders, len(vv))
+					)
+					for i := range vv {
+						if !slices.Contains(placeholders, Placeholder(vv[i])) {
+							return fmt.Errorf(f+`%q is not supported; supported values are %s`, k, vv[i], pqutil.Join(placeholders))
+						}
+						s[i] = Placeholder(vv[i])
+						switch s[i] {
+						case PlaceholdersNamedAt:
+							cfg.placeholders |= sqlscan.WithAtWord
+						case PlaceholdersNamedColon:
+							cfg.placeholders |= sqlscan.WithColonWord | sqlscan.WithColonWordUnicode
+						case PlaceholdersQuestionMark:
+							cfg.placeholders |= sqlscan.WithQuestionMark
+						}
 					}
 					rv.Set(reflect.ValueOf(s))
 				}

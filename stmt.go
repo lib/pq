@@ -107,6 +107,9 @@ func (st *stmt) exec(v []driver.NamedValue) error {
 		return fmt.Errorf("pq: got %d parameters but the statement requires %d", len(v), len(st.paramTyps))
 	}
 
+	// XXX
+	//v, err := pqsql.OrderArgs(v)
+
 	cn := st.cn
 	w := cn.writeBuf(proto.Bind)
 	w.byte(0) // unnamed portal

@@ -247,6 +247,10 @@ func Query[T any](t testing.TB, db interface {
 //
 // Safe to run on nil rows, and this calls rows.Close().
 func ReadRows[T any](t testing.TB, rows *sql.Rows) []map[string]T {
+	if rows == nil {
+		return nil
+	}
+	defer rows.Close()
 	res := make([]map[string]T, 0, 16)
 	readRows := func(rs int) {
 		cols, err := rows.Columns()
