@@ -178,6 +178,16 @@ func TestExamples(t *testing.T) {
 			serverFinal:     "v=XmF9pqV8S7suAoZWja4dJRkFsKQ=",
 			wantErr:         `cannot authenticate SCRAM-SHA-256 server signature: "XmF9pqV8S7suAoZWja4dJRkFsKQ="`,
 		},
+		{ // m= set: must error out. We don't specifically check beyond the len(), which is good enough.
+			hash:            sha1.New,
+			user:            "user",
+			pass:            "pencil",
+			nonce:           "fyko+d2lbbFgONRv9qkxdawL",
+			wantClientFirst: "n,,n=user,r=fyko+d2lbbFgONRv9qkxdawL",
+			serverFirst:     "r=fyko+d2lbbFgONRv9qkxdawL3rfcNHYJY1ZVvWVs7j,s=QSXCR+Q6sek8bf92,i=4096,m=ext",
+			serverFinal:     "v=rmF9pqV8S7suAoZWja4dJRkFsKQ=",
+			wantErr:         `expected 3 fields in first SCRAM-SHA-256 server message, got 4: "r=fyko+d2lbbFgONRv9qkxdawL3rfcNHYJY1ZVvWVs7j,s=QSXCR+Q6sek8bf92,i=4096,m=ext"`,
+		},
 	}
 
 	for _, tt := range tests {

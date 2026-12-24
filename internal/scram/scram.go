@@ -131,7 +131,7 @@ func (c *Client) stepClientFirst(in []byte) error {
 		base64.StdEncoding.Encode(c.clientNonce, buf[:nonceLen])
 	}
 	c.authMsg.WriteString("n=")
-	escaper.WriteString(&c.authMsg, c.user)
+	escaper.WriteString(&c.authMsg, stringprep(c.user))
 	c.authMsg.WriteString(",r=")
 	c.authMsg.Write(c.clientNonce)
 	switch {
@@ -276,4 +276,20 @@ func (c *Client) serverSignature() []byte {
 	encoded := make([]byte, base64.StdEncoding.EncodedLen(len(serverSignature)))
 	base64.StdEncoding.Encode(encoded, serverSignature)
 	return encoded
+}
+
+// TODO: stringprep should implement the "SASLprep" profile (RFC4013) of the
+// "stringprep" algorithm (RFC3454) treating it as a query string (i.e.,
+// unassigned Unicode code points are allowed).
+//
+// This is currently not implemented, as it requires Unicode normalisation and I
+// don't want to add a dependency on x/text. So either need to re-implement it,
+// or wait until it's added to stdlib (maybe). https://go.dev/issue/83838
+//
+// It's a "SHOULD", so not mandatory. But we should do it at some point.
+//
+// https://www.rfc-editor.org/rfc/rfc3454.html
+// https://www.rfc-editor.org/rfc/rfc4013.html
+func stringprep(s string) string {
+	return s
 }
