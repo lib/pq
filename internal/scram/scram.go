@@ -243,7 +243,7 @@ func (c *Client) saltPassword(salt []byte, iterCount uint) {
 			hi[j] ^= b
 		}
 	}
-	c.saltedPass = hi
+	c.saltedPass = stringprep(hi)
 }
 
 func (c *Client) clientProof() []byte {
@@ -290,6 +290,6 @@ func (c *Client) serverSignature() []byte {
 //
 // https://www.rfc-editor.org/rfc/rfc3454.html
 // https://www.rfc-editor.org/rfc/rfc4013.html
-func stringprep(s string) string {
+func stringprep[T string | []byte](s T) T {
 	return s
 }
