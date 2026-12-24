@@ -237,16 +237,29 @@ func Query[T any](t testing.TB, db interface {
 	if err != nil {
 		t.Fatalf("pqtest.Query: %s", err)
 	}
+	return ReadRows[T](t, rows)
+}
 
+// ReadRows scans all rows to the type T.
+//
+// All result sets are scanned; columns for additional result sets are prefixed
+// with (rs %d), starting at 1.
+//
+// Safe to run on nil rows, and this calls rows.Close().
+func ReadRows[T any](t testing.TB, rows *sql.Rows) []map[string]T {
+	if rows == nil {
+		return nil
+	}
+	defer rows.Close()
 	res := make([]map[string]T, 0, 16)
 	readRows := func(rs int) {
 		cols, err := rows.Columns()
 		if err != nil {
-			t.Fatalf("pqtest.Query: %s", err)
+			t.Fatalf("pqtest.ReadRows: %s", err)
 		}
 		for rows.Next() {
 			if rows.Err() != nil {
-				t.Fatalf("pqtest.Query: %s", rows.Err())
+				t.Fatalf("pqtest.ReadRows: %s", rows.Err())
 			}
 
 			var (
@@ -277,7 +290,7 @@ func Query[T any](t testing.TB, db interface {
 		readRows(i)
 	}
 	if err := rows.Close(); err != nil {
-		t.Fatalf("pqtest.Query: %s", err)
+		t.Fatalf("pqtest.ReadRows: %s", err)
 	}
 	return res
 }
