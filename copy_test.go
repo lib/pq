@@ -320,3 +320,65 @@ func BenchmarkCopyIn(b *testing.B) {
 		b.Fatalf("expected %d items, not %d", b.N, rows[0]["count"])
 	}
 }
+
+// endTx fails the test if end, which commits or rolls back a transaction, does
+// not return.
+func endTx(t *testing.T, tx *sql.Tx, end func(*sql.Tx) error) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- end(tx) }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("transaction did not end")
+		return nil
+	}
+}
+
+func TestCopyInEndTxDuringCopy(t *testing.T) {
+	tests := []struct {
+		name    string
+		end     func(*sql.Tx) error
+		wantErr error
+	}{
+		{"rollback", (*sql.Tx).Rollback, nil},
+		{"commit", (*sql.Tx).Commit, ErrInFailedTransaction},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tx := pqtest.Begin(t, pqtest.MustDB(t))
+			pqtest.Exec(t, tx, `create temp table tbl (a int)`)
+			if _, err := tx.Prepare(`copy tbl (a) from stdin`); err != nil {
+				t.Fatal(err)
+			}
+			if err := endTx(t, tx, tt.end); !errors.Is(err, tt.wantErr) {
+				t.Fatalf("wrong error\nhave: %v\nwant: %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// The server ends the COPY by itself on an error, so its reply can be in flight
+// when the transaction is rolled back.
+func TestCopyRollbackAfterError(t *testing.T) {
+	t.Parallel()
+	db := pqtest.MustDB(t)
+	for i := range 100 {
+		tx := pqtest.Begin(t, db)
+		pqtest.Exec(t, tx, `create temp table tbl (a int)`)
+		stmt, err := tx.Prepare(`copy tbl (a) from stdin`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Not an int, and large enough to be sent right away.
+		if _, err := stmt.Exec(strings.Repeat("x", ciBufferSize)); err != nil {
+			t.Fatal(err)
+		}
+		if err := endTx(t, tx, (*sql.Tx).Rollback); err != nil {
+			t.Fatalf("iteration %d: %v", i, err)
+		}
+	}
+}

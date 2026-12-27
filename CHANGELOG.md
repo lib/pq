@@ -25,6 +25,9 @@ unreleased
 
 ### Fixes
 
+- Fix hang when a transaction ends while a COPY is in progress, for example when
+  its context is cancelled ([#1452]).
+
 - `sslnegotiation=direct` didn't work due to missing ALPN protocol ([#1332]).
 
 - Revert "clearer error when starting a new query while pq is still processing
@@ -56,6 +59,7 @@ unreleased
 [#1332]: https://github.com/lib/pq/pull/1327
 [#1444]: https://github.com/lib/pq/pull/1444
 [#1448]: https://github.com/lib/pq/pull/1448
+[#1452]: https://github.com/lib/pq/issues/1452
 [#1460]: https://github.com/lib/pq/pull/1460
 [#1461]: https://github.com/lib/pq/pull/1461
 [#1462]: https://github.com/lib/pq/pull/1462
