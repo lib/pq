@@ -9,8 +9,10 @@ unreleased
 
 ### Features
 
-- Implement generic `ArrayOf()`, and deprecate all the other Array types and
-  functions ([#1314]).
+- Implement generic `ArrayOf[T any]` type, and deprecate all the other Array
+  types and functions ([#1314]).
+
+- Implement `Range[T any]` and `Multirange[T any]` types ([#1468]).
 
 - Implement `tcp_user_timeout`, `keepalives`, `keepalives_idle`,
   `keepalives_interval`, and `keepalives_count` settings. ([#1460]).
@@ -60,6 +62,7 @@ unreleased
 [#1461]: https://github.com/lib/pq/pull/1461
 [#1462]: https://github.com/lib/pq/pull/1462
 [#1464]: https://github.com/lib/pq/pull/1464
+[#1468]: https://github.com/lib/pq/pull/1468
 
 
 v1.12.3 (2026-04-03)
