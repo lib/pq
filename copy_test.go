@@ -189,7 +189,6 @@ func TestCopyInRaiseStmtTrigger(t *testing.T) {
 }
 
 func TestCopyInTypes(t *testing.T) {
-	pqtest.SkipCockroach(t) // https://github.com/cockroachdb/cockroach/issues/167309
 	t.Parallel()
 	db := pqtest.MustDB(t)
 	tx := pqtest.Begin(t, db)

@@ -22,7 +22,7 @@ services:
 
   cockroach:
     profiles:    ['cockroach']
-    image:       'cockroachdb/cockroach:latest-v26.1'
+    image:       'cockroachdb/cockroach:latest-v26.4'
     ports:       ['127.0.0.1:26257:26257']
     volumes:     ['./testdata/cockroach:/docker-entrypoint-initdb.d', './testdata/ssl:/ssl']
     command:     ['start-single-node', '--accept-sql-without-tls', '--certs-dir=/ssl2']
